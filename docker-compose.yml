@@ -1,0 +1,42 @@
+name: btc-ai-agent
+
+services:
+  agent:
+    build: { context: ./backend, target: runtime }
+    image: btc-ai-agent
+    env_file: [{ path: .env, required: false }]
+    environment:
+      # Depuis un conteneur, « localhost » désigne le conteneur lui-même : on passe par la machine hôte.
+      DATA_ENGINE_URL: ${DATA_ENGINE_URL:-http://host.docker.internal:8000}
+      AI_DATA_DIR: /data
+      AI_HOST: 0.0.0.0
+      AI_PORT: "8100"
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    volumes: [agent-data:/data]
+    ports: ["127.0.0.1:${AI_API_PORT:-8100}:8100"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8100/healthz', timeout=5)"]
+      interval: 20s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    init: true
+    restart: unless-stopped
+    logging: { driver: json-file, options: { max-size: 20m, max-file: "5" } }
+
+  web:
+    build: ./web
+    image: btc-ai-web
+    environment: { AI_BACKEND_URL: "http://agent:8100" }
+    depends_on: [agent]
+    ports: ["127.0.0.1:${AI_WEB_PORT:-3000}:3000"]
+    init: true
+    restart: unless-stopped
+    logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
+
+  tests:
+    profiles: [test]
+    build: { context: ./backend, target: test }
+
+volumes:
+  agent-data:
